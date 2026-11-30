@@ -86,37 +86,17 @@ fixtures resolve relationships through stable keys documented in
 
 ## Security, Governance & Operations
 
-The security model is database-resident integrity plus write-once governance, with local-only
-runtime defaults. RLS, least-privilege roles, and audit logging are intentionally deferred until
-there is a query-time multi-principal workflow or shared deployment target.
-
-See [docs/security-governance.md](./docs/security-governance.md) for the current controls, the RLS
-non-choice, and the hardening roadmap. See [Decision 0.3](#03-security-governance-database-integrity-now-access-controls-later)
-for the trade-off.
+Database-resident integrity plus write-once governance, with local-only Docker defaults. RLS,
+least-privilege roles and audit logging are deferred until the database serves distinct users or
+leaves the local environment: today there is a single principal, so row-level policies would only
+evaluate against one role. Current controls, gaps and the hardening roadmap live in
+[docs/security-governance.md](./docs/security-governance.md).
 
 ## Open Questions & Assumptions
 
-Full detail, including impact and database enforcement for each assumption, lives in
-[QUESTIONS_ASSUMPTIONS.md](./QUESTIONS_ASSUMPTIONS.md). The short version:
-
-- **Runtime boundary:** this is the database layer of a live system, exercised here through a
-  CSV ingestion workflow for lab exports, not a web API or application service. Durable
-  invariants live in Postgres constraints, foreign keys, checks, and triggers, and hold under
-  concurrent writes.
-- **Measurements:** one `measurements` table stores typed `JSONB` payloads classified by
-  `measurement_type`. Known core shapes are database-checked; new types can be registered as
-  data before their shape is hardened.
-- **Project lifecycle:** `completed` and `cancelled` are final. They freeze their experiments
-  (no insert, edit, delete or move) and block new measurements, even against a concurrent
-  completion; `planning` and `active` remain writable.
-- **Experiment lineage:** follow-ups are traceability links only. They do not copy samples,
-  hypotheses, or status, and cross-project follow-ups are allowed. Lineage is append-only, so
-  cycles cannot form through normal writes.
-- **Sample usage:** a measurement row is the record that an experiment used a sample. There is no
-  separate `experiment_samples` table until the lab confirms sample usage must be pre-registered
-  or tracked without a measurement.
-
-Questions I would clarify with the lab before building this further:
+Each assumption, with its impact and how the database enforces it, lives in
+[QUESTIONS_ASSUMPTIONS.md](./QUESTIONS_ASSUMPTIONS.md). Questions I would clarify with the lab
+before building this further:
 
 - Are samples inventory-managed physical resources with quantities, depletion, disposal, or
   chain-of-custody history?
@@ -127,163 +107,41 @@ Questions I would clarify with the lab before building this further:
 - What do real machine CSV exports look like, and do they require durable staging plus row-level
   error reports?
 
-
 ## Decisions & Trade-offs
 
 ### 0. Runtime context: the database layer of a live system, exercised through CSV
 
-Based on [A0](./QUESTIONS_ASSUMPTIONS.md#a-language-and-core-concepts), this is the **database layer of the lab's live replacement system**. In this deliverable it is exercised through a **CSV ingestion workflow for lab exports**, not a web API or long-running application service.
-
-This keeps the solution focused on what the challenge asks for: a Postgres data model, Docker startup, and seed data that prove the model works. The domain rules live as close to the data as possible: tables, foreign keys, unique constraints, enums, check constraints and triggers. Because the system is live, those rules must also hold under concurrent writes, not only for a one-off import. CSV-specific parsing and row-shape validation live in the ingestion step.
-
-Below is the rationale behind this choice and the trade-offs considered.
+Based on [A0](./QUESTIONS_ASSUMPTIONS.md#a-language-and-core-concepts), this is the **database layer of the lab's live replacement system**. In this deliverable it is exercised through a **CSV ingestion workflow for lab exports**, not a web API or long-running application service. The domain rules live as close to the data as possible: foreign keys, unique constraints, enums, checks and triggers. Because the system is live, they must hold under concurrent writes, not only for a one-off import.
 
 ---
 
-- **Web API Microservice Approach** : Build an HTTP API around the model, with request handlers, DTOs, service classes, authentication concerns, and validation in the application layer. **Why it was rejected:** The prompt asks for a database model that can be started with Docker and inspected live. Adding an API now would create more code to explain without proving the core model better.
+- **Web API or full application layer** : HTTP handlers, DTOs, services and validators around the model. **Why it was rejected:** The brief asks for a database model that starts with Docker and can be inspected live. An API adds code to explain without proving the model better, and the open questions are about domain invariants, not transport.
 
-- **Full Domain Application Layer Approach** : Build a DDD-style application layer with use cases, repositories, and schema validators before the database is exercised. **Why it was rejected:** The current ambiguity is mostly about domain invariants, not transport or orchestration. Capturing those invariants in the schema and documentation gives faster value and keeps the interview surface smaller.
-
-- **[Chosen] Database Layer, Exercised Through CSV** : Treat the lab's current spreadsheet/export world as the first input boundary. CSV rows are parsed and normalized before insert, while Postgres remains the source of truth and final validation guard for relationships and durable constraints. See [docs/csv-ingestion.md](./docs/csv-ingestion.md) for the flat-CSV → JSONB transform seam that bridges this decision with the JSONB measurement model in [Decision 1](#1-measurements-the-jsonb-approach).
-
-#### Advantages
-
-- **Simple Delivery Path**: Matches the required Docker + Postgres + seed-data deliverable without adding an unrequested API surface.
-- **Pragmatic Migration from Spreadsheets**: Fits the lab's current reality: they are already working from spreadsheet-like systems and need a clean target model.
-- **Centralized Data Integrity**: Core rules are enforced by the database, so future import scripts, CLIs, or APIs inherit the same constraints.
-
-#### Accepted Trade-offs & Risks :
-
-- **Batch-Oriented Feedback**: CSV ingestion usually reports errors after a file is processed, not interactively while a researcher is typing.
-- **Importer Responsibility**: CSV header mapping, required columns, type coercion, and row-level error messages still need to be handled outside the database.
-- **Limited Product Surface**: This does not yet solve user workflows such as login, approval, dashboards, or real-time experiment editing.
-
-##### Mitigation Strategies:
-
-Keep the database strict on durable invariants, document the expected CSV contract near the ingestion script when it exists, and add a small staging/error-report table only if bad production files become a real workflow problem.
-
-### 0.1. CSV shape: simplified contract over raw lab exports
-
-Real laboratory machines often produce noisy, denormalized flat CSV files: one row can mix project, experiment, sample, researcher, and measurement columns, and bad rows may contain malformed values or inconsistent names. I am aware that a production-grade lab importer would need a broader ETL/staging workflow for that raw shape.
-
-For this challenge, I intentionally use a simpler CSV contract that is close to the target database model. The goal is to prove the relational design and database invariants, not to build a general-purpose CSV cleaning product.
-
-Below is the rationale behind this choice and the trade-offs considered.
+- **[Chosen] Database layer, exercised through CSV** : The lab's spreadsheet/export world is the first input boundary. CSV rows are normalized in SQL, and Postgres is the source of truth and final guard. See [docs/csv-ingestion.md](./docs/csv-ingestion.md) for the flat-CSV → JSONB transform.
 
 ---
 
-- **Raw Machine Export ETL Approach** : Accept the exact denormalized files emitted by lab equipment and split them into the target tables during ingestion, including header mapping, row quarantine, deduplication, idempotency, and malformed-line recovery. **Why it was deferred:** Those are real production concerns, but they require real source files and operational error-handling requirements. Building that now would bury the database model under importer behavior that the challenge does not ask for.
-
-- **SQL Seed-Only Approach** : Skip CSV ingestion entirely and prove the schema only with hand-written `INSERT` statements. **Why it was rejected:** It would make the Docker demo smaller, but it would not exercise the CSV boundary established in [A0](./QUESTIONS_ASSUMPTIONS.md#a-language-and-core-concepts).
-
-- **[Chosen] Simplified Contract CSV Approach** : Use explicit, predictable CSV fixtures that already follow the domain vocabulary and can be loaded through temporary staging tables plus SQL transforms. Postgres remains the source of truth and final validation guard through foreign keys, unique constraints, checks, and triggers.
-
 #### Advantages
 
-- **Honest Challenge Scope**: Keeps attention on the schema, invariants, Docker startup, and seed/demo data requested by the problem.
-- **Executable Without Importer Sprawl**: A reviewer can run the pipeline and inspect the database without reading a custom ETL framework first.
-- **Still Compatible With A0**: CSV remains the input boundary, while durable rules stay enforced by the database rather than an absent application layer.
+- **Every future client inherits the rules**: importers, CLIs or an API write through the same constraints.
+- **Fits the lab's reality**: they already work from spreadsheets and need a clean target model.
 
 #### Accepted Trade-offs & Risks :
 
-- **Not a Production Raw-Export Importer**: The solution does not claim to handle arbitrary machine exports, malformed delimiters, duplicate names, or row-level quarantine.
-- **Upstream Normalization Assumed**: The CSV contract assumes stable identifiers or already-separated entity rows before data reaches the database ingestion step.
-- **Simpler Error Feedback**: Failed rows surface as Postgres cast, FK, unique, check, or trigger errors, not as polished per-row business messages.
+- **Batch feedback**: errors surface per file and as raw Postgres errors, not interactively per row.
+- **No product surface yet**: login, approvals, dashboards and real-time editing are out of scope.
 
 ##### Mitigation Strategies:
 
-Treat the simplified CSV shape as a documented contract for this challenge. If real raw lab exports become part of the requirement, add a small durable staging/error-report layer or a separate pre-processing step that converts raw files into this contract before `COPY`. Do not relax the database constraints; they remain the final guard under [A0](./QUESTIONS_ASSUMPTIONS.md#a-language-and-core-concepts).
+Keep the database strict on durable invariants. Add a staging/error-report table only if bad production files become a real workflow problem.
 
-### 0.2. Tooling: Flyway schema + Bash CSV pipeline
+### Scope and tooling choices
 
-The implementation splits schema history from executable ingestion tests: Flyway owns migrations,
-while `tests/run_pipeline.sh` owns seed loading, CSV imports, and acceptance assertions.
+Short form: these choices are unlikely to be contested, so each gets the choice, the main alternative and what remains open.
 
----
-
-- **One application tool does migration plus ingestion** : Build a CLI or service that migrates,
-  imports, and validates. **Why it was rejected:** It adds an application layer the challenge does
-  not need and cuts against [A0](./QUESTIONS_ASSUMPTIONS.md#a-language-and-core-concepts).
-
-- **Flyway does schema and seed/test data** : Put demo data and CSV assertions into migrations.
-  **Why it was rejected:** It couples disposable fixtures to schema history and gives no clean
-  place for invalid-row assertions.
-
-- **Plain Postgres init scripts** : Rely on `/docker-entrypoint-initdb.d`. **Why it was rejected:**
-  It only runs on a fresh volume and is not explicit versioned migration history.
-
-- **[Chosen] Flyway + `tests/run_pipeline.sh`** : Flyway applies versioned DDL. The pipeline imports
-  CSV fixtures through TEMP tables and lets Postgres accept or reject each case.
-
-#### Advantages
-
-- **Separation of Concerns**: Schema migrations are durable history; CSV fixtures are executable
-  proof data.
-- **TDD Shape**: The pipeline proves every documented invariant at the database boundary.
-- **Single Command**: `docker compose up` still builds the schema and leaves a running database.
-
-#### Accepted Trade-offs & Risks :
-
-- **Two Moving Parts**: Compose ordering has to run Postgres, then Flyway, then the tester.
-- **Bash Harness**: This is not a production importer or a full test framework.
-- **Fixture-Level Feedback**: Errors surface as raw Postgres enum, FK, unique, CHECK, cast, or
-  trigger failures.
-
-##### Mitigation Strategies:
-
-Keep the harness small and assertion-driven. Promote it to a real importer/test runner only when
-real CSV error reporting becomes part of the product requirement.
-
-### 0.3. Security governance: database integrity now, access controls later
-
-Based on [A0](./QUESTIONS_ASSUMPTIONS.md#a-language-and-core-concepts), this system has no
-application layer and no authenticated query-time users. Its current security and governance model is
-therefore database-resident integrity, write-once measurement governance, and local-only Docker
-defaults — not RLS policies or a role matrix.
-
-The detailed security notes live in [docs/security-governance.md](./docs/security-governance.md).
-
----
-
-- **Full access-control model now** : Add RLS policies, read/write roles, grants, audit tables,
-  secret management, and TLS as if this were already a shared production service. **Why it was
-  rejected:** The challenge asks for a Docker-runnable Postgres data model and seed data, not a
-  deployed multi-user application. Without multiple principals, RLS policies would only evaluate
-  against the same ingestion role.
-
-- **No security discussion** : Treat this as pure schema work and avoid operational/security
-  boundaries. **Why it was rejected:** The model makes governance claims through immutability,
-  attribution, and finalization freezes. Those claims should be explicit, including what is not yet
-  protected.
-
-- **[Chosen] Integrity-first governance approach** : Enforce durable invariants in Postgres through
-  FKs, `NOT NULL`, `UNIQUE`, enum types, `CHECK`s, and triggers. Keep Docker local by default, mount
-  fixtures read-only, document the gaps, and defer access controls until real users query the
-  database.
-
-#### Advantages
-
-- **Matches Current Runtime**: A single CSV ingestion principal does not need row-level visibility
-  rules.
-- **Keeps Guarantees Durable**: Future importers, CLIs, or APIs inherit the same database
-  constraints.
-- **Avoids Security Theater**: RLS is reserved for the moment it actually protects distinct users or
-  tenants.
-
-#### Accepted Trade-offs & Risks :
-
-- **No Least-Privilege Ingestion Role Yet**: The local harness uses the `postgres` role, so it is not
-  a shared-deployment permission model.
-- **No Audit Trail For DBA Corrections**: Measurement rows are immutable through normal writes, but
-  rare superuser fixes are not captured in an append-only audit table.
-- **No Query-Time Isolation**: Per-researcher or per-lab visibility is not enforced because there is
-  no query-time application serving those principals.
-
-##### Mitigation Strategies:
-
-Keep the default stack bound to localhost and the schema strict. Add a separate ingestion role,
-audit log, RLS, secrets, and TLS only when the database leaves the local challenge/demo environment
-or starts serving distinct users.
+- **CSV shape: a simplified contract, not raw machine exports.** Fixtures already follow the domain vocabulary and load through TEMP staging tables plus SQL transforms. *Rejected:* a raw-export ETL (header mapping, row quarantine, dedup), which needs real source files and would bury the model under importer behaviour. *Open:* real exports would need a pre-processing step into this contract; the database constraints don't relax.
+- **Tooling: Flyway for schema, a Bash pipeline for proof.** Flyway owns versioned DDL; `tests/run_pipeline.sh` loads the seed, imports CSVs and asserts which rule accepts or rejects each case. *Rejected:* fixtures inside migrations (couples disposable data to schema history) and `docker-entrypoint-initdb.d` (runs only on a fresh volume, no versioned history). *Open:* the harness is a test runner, not a production importer.
+- **Security: integrity now, access controls later.** See [Security, Governance & Operations](#security-governance--operations). *Open:* no least-privilege ingestion role, no audit trail for DBA corrections, no query-time isolation.
 
 ### 1. Measurements: The JSONB approach
 
@@ -321,7 +179,7 @@ Below is the rationale behind this choice and the trade-offs considered.
 
 ##### Mitigation Strategies:
 
-Enforce the payload contract with a Postgres `CHECK` on `value` that branches on `measurement_type`: assert the shape and `jsonb_typeof` of the known core types (a numeric reading must be a JSON `number`, a unit must be a JSON `string`), while staying permissive for not-yet-seen types so adopting a new technique still needs no migration. The CSV importer then relies on the database to reject malformed rows, and stores a not-yet-hardened type as an object (`{"note": …}`), so a later shape branch can check its keys. Promoting a shape to a validated core type is a `CHECK` swap (`NOT VALID`, then `VALIDATE CONSTRAINT`) — no table rewrite. See [A1](./QUESTIONS_ASSUMPTIONS.md#a-language-and-core-concepts) for the full reasoning, and [docs/csv-ingestion.md](./docs/csv-ingestion.md) for the concrete `CHECK` and transform SQL.
+The `CHECK` on `value` branches on `measurement_type` and asserts each known type's shape; unknown types stay permissive until hardened. The reasoning is in [A1](./QUESTIONS_ASSUMPTIONS.md#a-language-and-core-concepts), and the concrete `CHECK` and transform SQL in [docs/csv-ingestion.md](./docs/csv-ingestion.md).
 
 ### 2. Sample usage tracking: FK-only vs. `experiment_samples` join table
 

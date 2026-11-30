@@ -21,7 +21,7 @@ All questions have a reference: A0, A1, B2, C2 … This is important for navigat
 
 ## About Decisions & Trade-offs 
 
-Every new trade-off or decision should use the same structure as [Decision 1 (JSONB)](./README.md#1-measurements-the-jsonb-approach): options with why each was rejected, the chosen one, then Advantages, Accepted Trade-offs & Risks, and Mitigation Strategies.
+Every new trade-off or decision should use the same structure as [Decision 1 (JSONB)](./README.md#1-measurements-the-jsonb-approach): options with why each was rejected, the chosen one, then Advantages, Accepted Trade-offs & Risks, and Mitigation Strategies. Scope and tooling choices that are unlikely to be contested use the short form in [Scope and tooling choices](./README.md#scope-and-tooling-choices). Each decision is explained in one place (the README); QUESTIONS_ASSUMPTIONS links to it instead of restating it.
 
 ## Invariant: Never contradict A0
 
