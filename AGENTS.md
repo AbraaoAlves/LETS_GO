@@ -1,16 +1,11 @@
 # LETS_GO
 
-This is repos is a challenge/problem (described [here](./PROBLEM.md)) that I need to solve, first using DDD to document to document: 
+This repo is a challenge (described [here](./PROBLEM.md)) solved by documenting the domain first (DDD), then encoding it in Postgres:
 
 
 - OpenQuestions & Assumptions: find the questions [here](./QUESTIONS_ASSUMPTIONS.md), 
-- Decisions & Trade-offs: find the documented trade-off [here](./README.md#accepted-trade-offs--risks-).
+- Decisions & Trade-offs: find the documented trade-offs [here](./README.md#decisions--trade-offs).
 - Architecture: use [ARCHITECTURE.md](./ARCHITECTURE.md) as the source-readable system map before implementation.
-
-
-## Who will read this project
-
-An Software Engineer from [BitHippie](https://www.bithippie.com/team) company. This is very pragmatic and values ​​the deliberate simplicity that generates quick value. He hates over-engineering. Because of that, remember always use YAGNI to think before answer any prompt.
 
 
 ## About OpenQuestions & Assumptions
@@ -26,11 +21,11 @@ All questions have a reference: A0, A1, B2, C2 … This is important for navigat
 
 ## About Decisions & Trade-offs 
 
-All new trade-off & decision item should be documented with the same structure than [JSONB value](./README.md#0-runtime-context-the-database-layer-of-a-live-system-exercised-through-csv)
+Every new trade-off or decision should use the same structure as [Decision 1 (JSONB)](./README.md#1-measurements-the-jsonb-approach): options with why each was rejected, the chosen one, then Advantages, Accepted Trade-offs & Risks, and Mitigation Strategies.
 
 ## Invariant: Never contradict A0
 
-[A0](./QUESTIONS_ASSUMPTIONS.md#a-language-and-core-concepts) establishes that this system has **no application layer** — it is a CSV ingestion workflow. Every assumption, trade-off, and enforcement decision must be consistent with this: domain invariants live in the database (constraints, triggers, check constraints), not in application code (Zod, TypeScript, service classes). If a proposed assumption would require an app layer to enforce, reject it or reframe it as a database-level rule.
+[A0](./QUESTIONS_ASSUMPTIONS.md#a-language-and-core-concepts) establishes that this is **the database layer of a live system**, exercised here through a CSV ingestion workflow, with **no application layer**. Rules must hold under concurrent writes. Every assumption, trade-off, and enforcement decision must be consistent with this: domain invariants live in the database (constraints, triggers, check constraints), not in application code (Zod, TypeScript, service classes). If a proposed assumption would require an app layer to enforce, reject it or reframe it as a database-level rule.
 
 
 

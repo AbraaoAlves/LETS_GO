@@ -2,7 +2,7 @@
 
 ## Project Summary
 
-The system is a Laboratory Experiment Tracking System (LETS) to manage laboratory governance and operations. Created to solve this challange ([PROBLEM.md](./PROBLEM.md)) 
+The system is a Laboratory Experiment Tracking System (LETS) to manage laboratory governance and operations. Created to solve this challenge ([PROBLEM.md](./PROBLEM.md)) 
 
 ## Architecture
 
@@ -287,7 +287,7 @@ or starts serving distinct users.
 
 ### 1. Measurements: The JSONB approach
 
-My first design decisions in this system revolves around [how to store `Measurements`](./QUESTIONS_ASSUMPTIONS.md#a-language-and-core-concepts). The requirements state that measurements can take several forms and that **new kinds of measurements are added occasionally** as the lab adopts new techniques.
+My first design decision in this system revolves around [how to store `Measurements`](./QUESTIONS_ASSUMPTIONS.md#a-language-and-core-concepts). The requirements state that measurements can take several forms and that **new kinds of measurements are added occasionally** as the lab adopts new techniques.
 
 To solve this flexibility requirement, I chose to implement a **JSONB column (`value`)** within a unified `measurements` table to store the polymorphic payload, rather than relying on strict relational alternatives.
 

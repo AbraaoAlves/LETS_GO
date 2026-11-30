@@ -1,14 +1,14 @@
 # Questions
 
-Before drawing tables or setting up Docker containers. I need to look at this problem not as a data storage problem, but as a living, breathing domain model.
+Before drawing tables or setting up Docker containers, I need to look at this problem not as a data storage problem, but as a living, breathing domain model.
 In my experience, when software projects fail, it's rarely because of the technology; it's because the team built a beautifully optimized database schema for a domain they didn't actually understand.
 
-To uncover the **business rules (invariants)** that govern THE operation of this lab, I wrote these **OpenQuestions**. 
+To uncover the **business rules (invariants)** that govern the operation of this lab, I wrote these **OpenQuestions**. 
 Feel free to give me your thoughts.
 
 ## A. Language and core concepts
 
-A0. Which context this system will be used? A integration data pipeline microservice, web api, cli, or just a single script to import and validate a csv content file?
+A0. In which context will this system be used? An integration data pipeline microservice, web api, cli, or just a single script to import and validate a csv content file?
 
 > [IMPACT]    : Where rules should be living? App layer, database or both?
 

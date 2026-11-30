@@ -1,0 +1,5 @@
+# Local AI agent tooling (vendored skills, settings); not part of the solution.
+.agents/
+.claude/
+.codex/
+skills-lock.json
