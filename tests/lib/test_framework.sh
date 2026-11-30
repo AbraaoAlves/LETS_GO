@@ -24,14 +24,24 @@ assert_success() {
   fi
 }
 
+# assert_failure NAME EXPECTED_ERROR COMMAND...
+# Passes only when COMMAND fails AND its output contains EXPECTED_ERROR (a
+# constraint name, trigger message or column). Any other failure, such as a
+# missing file, a SQL typo or a different constraint, is a FAIL.
 assert_failure() {
-  local name="$1"
-  shift
-  if "$@"; then
+  local name="$1" expected="$2"
+  shift 2
+  local output
+  if output=$("$@" 2>&1); then
     printf '%s✘ FAIL:%s %s (unexpected success)\n' "$RED" "$RESET" "$name"
     FAILURES+=("$name")
+  elif grep -qF -- "$expected" <<<"$output"; then
+    printf '%s✔ PASS:%s %s (rejected by: %s)\n' "$GREEN" "$RESET" "$name" "$expected"
   else
-    printf '%s✔ PASS:%s %s (failure expected)\n' "$GREEN" "$RESET" "$name"
+    printf '%s✘ FAIL:%s %s (failed for the wrong reason; expected: %s)\n' \
+      "$RED" "$RESET" "$name" "$expected"
+    grep -E 'ERROR|No such file|psql:' <<<"$output" | head -3 | sed 's/^/    /'
+    FAILURES+=("$name")
   fi
 }
 

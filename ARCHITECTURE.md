@@ -159,10 +159,15 @@ accepted, every invalid fixture must be rejected by a specific constraint, check
 | --- | --- | --- | --- |
 | `researchers` | role in `researcher_role` enum | unknown role; NULL name | F1 enum; `NOT NULL` |
 | `projects` | status in `project_status` enum | bad status; NULL title | B1 enum; `NOT NULL` |
-| `project_researchers` | existing `project_title` + `researcher_email` | nonexistent researcher; duplicate pair | FK; `PK(project_id, researcher_id)` (M:N) |
+| `project_researchers` | existing `project_title` + `researcher_email` | nonexistent researcher; duplicate pair | `NOT NULL` (unresolved key); `PK(project_id, researcher_id)` (M:N) |
 | `samples` | unique `sample_code`; valid `parent_sample_code` | duplicate `sample_code`; nonexistent parent | `UNIQUE`; FK; A2 `CHECK parent <> id` |
-| `experiments` | `planning`/`active` project; `end >= start`; cross-project predecessor | `end < start`; nonexistent project; write into terminal project; self-predecessor | B3 `CHECK`; B2 `CHECK`; FK; B1 freeze trigger |
-| `measurements` | numeric/categorical/text; NULL sample; registered new type | bad JSONB shape; `numeric_value = "12.x"`; nonexistent experiment; write under frozen project | A1 shape `CHECK`; `::numeric` cast gate; FK; B1 freeze; E1 immutability |
+| `experiments` | `planning`/`active` project; `end >= start`; cross-project predecessor | `end < start`; nonexistent project; write into terminal project; self-predecessor | B3 `CHECK`; B2 `CHECK`; `NOT NULL` (unresolved project); B1 freeze trigger |
+| `measurements` | numeric/categorical/text; NULL sample; registered new type | bad JSONB shape; `numeric_value = "12.x"`; nonexistent experiment; write under frozen project | A1 shape `CHECK`; `::numeric` cast gate; `NOT NULL` (unresolved experiment); B1 freeze; E1 immutability |
+
+Required lookups that don't resolve become `NULL` and fail on `NOT NULL`. Optional lookups that
+don't resolve become id `0` and fail on the FK. Each negative test names the constraint, column or
+trigger message it expects, so a test that fails for any other reason (a missing fixture, a SQL
+typo, a different constraint) is reported as a failure.
 
 Realized executably in `tests/cases/02_valid_csv.sh`, `tests/cases/03_invalid_csv.sh`, and the
 `samples/*.csv` fixtures.
