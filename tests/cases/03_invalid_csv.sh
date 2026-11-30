@@ -1,8 +1,8 @@
 test_case "Invalid CSV rows rejected by database invariants"
 # Required lookups that don't resolve become NULL, so they fail on NOT NULL.
 # Optional lookups that don't resolve become id 0, so they fail on the FK.
-assert_failure "researcher role enum rejects postdoc" \
-  'invalid input value for enum researcher_role' \
+assert_failure "unregistered researcher role rejects postdoc" \
+  'researchers_role_fkey' \
   ingest_researchers samples/researchers_invalid_role.csv
 assert_failure "researcher name is required" \
   'null value in column "name" of relation "researchers"' \

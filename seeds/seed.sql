@@ -97,7 +97,7 @@ INSERT INTO experiments (
   (SELECT id FROM projects WHERE title = 'Project Alpha'),
   'Alpha Follow-up',
   'Replicate the baseline with an aliquot',
-  'planning',
+  'active',
   '2024-01-15',
   NULL,
   (SELECT id FROM experiments WHERE title = 'Alpha Baseline'),

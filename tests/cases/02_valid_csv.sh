@@ -1,5 +1,6 @@
 test_case "Valid CSV ingestion"
 assert_success "valid researchers CSV" ingest_researchers samples/researchers_valid.csv
+assert_success "register new researcher role as data" register_role_as_data
 assert_success "valid projects CSV" ingest_projects samples/projects_valid.csv
 assert_success "valid project_researchers CSV" ingest_project_researchers samples/project_researchers_valid.csv
 assert_success "valid samples CSV" ingest_samples samples/samples_valid.csv

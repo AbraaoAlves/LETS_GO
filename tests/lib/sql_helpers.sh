@@ -10,6 +10,19 @@ ON CONFLICT (type) DO NOTHING;
 SQL
 }
 
+# A new role is a row, not a migration. Rolled back so postdoc stays
+# unregistered for the negative test.
+register_role_as_data() {
+  run_sql -q <<'SQL'
+BEGIN;
+INSERT INTO researcher_roles (role, description)
+VALUES ('postdoc', 'Postdoctoral researcher');
+INSERT INTO researchers (name, email, role)
+VALUES ('Pat Lee', 'pat@example.org', 'postdoc');
+ROLLBACK;
+SQL
+}
+
 ingest_researchers() {
   local file="$1"
   run_sql <<SQL
@@ -21,7 +34,7 @@ CREATE TEMP TABLE staging_researchers (
 );
 \\copy staging_researchers FROM '$file' WITH (FORMAT csv, HEADER true)
 INSERT INTO researchers (name, email, role)
-SELECT name, email, role::researcher_role
+SELECT name, email, role
 FROM staging_researchers;
 COMMIT;
 SQL
@@ -293,6 +306,20 @@ BEGIN
       AND measurement_type = 'text'
   ) THEN
     RAISE EXCEPTION 'expected experiment-level measurement without sample';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+    FROM measurements m
+    JOIN experiments e ON e.id = m.experiment_id
+    WHERE e.status = 'planning'
+  ) THEN
+    RAISE EXCEPTION 'measurements recorded under a planning experiment: %', (
+      SELECT string_agg(DISTINCT e.title, ', ')
+      FROM measurements m
+      JOIN experiments e ON e.id = m.experiment_id
+      WHERE e.status = 'planning'
+    );
   END IF;
 
   IF NOT EXISTS (

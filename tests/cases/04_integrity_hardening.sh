@@ -34,6 +34,6 @@ assert_failure "experiment in a completed project cannot be deleted" \
   'is completed, so its experiments are frozen' \
   run_sql_rolled_back "DELETE FROM experiments WHERE title = 'Beta Frozen Seed'"
 assert_success "experiment in an active project can still be edited" \
-  run_sql_rolled_back "UPDATE experiments SET status = 'active' WHERE title = 'Alpha Follow-up'"
+  run_sql_rolled_back "UPDATE experiments SET hypothesis = 'edited' WHERE title = 'Alpha Follow-up'"
 assert_success "experiment in a planning project can still be deleted" \
   delete_writable_experiment
