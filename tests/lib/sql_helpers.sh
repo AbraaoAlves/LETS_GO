@@ -189,7 +189,7 @@ SELECT
     WHEN 'numeric' THEN jsonb_build_object('value', numeric_value::numeric, 'unit', unit)
     WHEN 'categorical' THEN jsonb_build_object('value', categorical_value)
     WHEN 'text' THEN jsonb_build_object('note', note)
-    ELSE to_jsonb(note)
+    ELSE jsonb_build_object('note', note)
   END,
   recorded_at::timestamptz,
   notes,
@@ -333,5 +333,33 @@ BEGIN
   END IF;
 END $$;
 ROLLBACK;
+SQL
+}
+
+# A type without a shape branch still gets an object payload, so a later
+# migration can harden it with a key check (value->'…') instead of having to
+# rewrite bare scalars first.
+assert_unhardened_type_payload_is_object() {
+  run_sql -q <<'SQL'
+DO $$
+DECLARE
+  bad text;
+BEGIN
+  SELECT string_agg(DISTINCT jsonb_typeof(value), ', ')
+    INTO bad
+    FROM measurements
+   WHERE measurement_type = 'spectral_scan'
+     AND jsonb_typeof(value) <> 'object';
+  IF bad IS NOT NULL THEN
+    RAISE EXCEPTION 'spectral_scan payload stored as %, expected object', bad;
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM measurements
+     WHERE measurement_type = 'spectral_scan'
+       AND value->>'note' = 'raw-spectrum-v1'
+  ) THEN
+    RAISE EXCEPTION 'spectral_scan payload is missing its note key';
+  END IF;
+END $$;
 SQL
 }

@@ -32,7 +32,7 @@ SELECT
     WHEN 'numeric' THEN jsonb_build_object('value', numeric_value::numeric, 'unit', unit)
     WHEN 'categorical' THEN jsonb_build_object('value', categorical_value)
     WHEN 'text'    THEN jsonb_build_object('note',  note)
-    ELSE              to_jsonb(note)    -- unknown type: pass the raw payload through
+    ELSE              jsonb_build_object('note', note)  -- unknown type: keep it an object, hardenable later
   END
 FROM staging_measurements;
 ```

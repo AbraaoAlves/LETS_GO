@@ -7,3 +7,4 @@ assert_success "valid experiments CSV" ingest_experiments samples/experiments_va
 assert_success "register new measurement type as data" register_spectral_scan
 assert_success "valid measurements CSV" ingest_measurements samples/measurements_valid.csv
 assert_success "demo data assertions" assert_demo_queries
+assert_success "unhardened type payload is an object" assert_unhardened_type_payload_is_object
