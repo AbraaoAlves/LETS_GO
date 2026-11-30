@@ -13,8 +13,9 @@ row arrives through the CSV pipeline today or a future importer, CLI, or API.
 - Referential integrity on every relationship (`NOT NULL` + foreign keys). The ingestion pipeline
   uses failure-preserving lookups, so a bad reference fails the row against a constraint instead of
   being silently dropped.
-- Stable identity guards: `researchers.email` and `samples.sample_code` are `UNIQUE`; roles and
-  statuses are enum types, not free text.
+- Stable identity guards: `researchers.email`, `samples.sample_code`, `projects.title` and
+  (`project_id`, experiment `title`) are `UNIQUE`; statuses are enum types and roles reference a
+  `researcher_roles` registry, not free text.
 - Typed measurement payloads: the
   [A1](../QUESTIONS_ASSUMPTIONS.md#a-language-and-core-concepts) `jsonb_typeof` `CHECK`
   (`migrations/V4`) rejects a numeric reading stored as a JSON string before it becomes durable data.
@@ -26,8 +27,10 @@ row arrives through the CSV pipeline today or a future importer, CLI, or API.
 - Immutability: the [E1](../QUESTIONS_ASSUMPTIONS.md#e-the-semantics-of-measurements) trigger blocks
   every `UPDATE`/`DELETE` on `measurements` (`migrations/V3`). Raw data is write-once.
 - Finalization freeze: [B1](../QUESTIONS_ASSUMPTIONS.md#b-defining-bound-of-project---experiments---measurement)
-  triggers reject new experiments and measurements beneath `completed`/`cancelled` projects. A
-  finalized study cannot quietly grow new data.
+  triggers (`migrations/V3`, `V5`) make `completed`/`cancelled` final, reject new measurements
+  beneath them, and freeze their experiments against insert, edit, delete and moves. The project
+  row is read `FOR SHARE`, so a write racing a concurrent completion waits and is rejected. A
+  finalized study cannot quietly grow or change.
 - Honest gap disclosure is part of the control surface. The known traceability gaps — corrections
   leave no trace and zero-measurement samples are invisible — are documented in README trade-offs
   instead of hidden.
@@ -47,8 +50,8 @@ RLS answers one question: at query time, which rows may this principal see or ch
 place only when a database has multiple query-time principals with different row-level visibility
 (multi-tenant isolation, per-researcher read scopes).
 
-This system has neither. Under [A0](../QUESTIONS_ASSUMPTIONS.md#a-language-and-core-concepts), it is
-a CSV ingestion workflow with a single principal: the role Flyway and `tests/run_pipeline.sh` run as.
+This deliverable has neither. Under [A0](../QUESTIONS_ASSUMPTIONS.md#a-language-and-core-concepts), it is
+exercised through a CSV ingestion workflow with a single principal: the role Flyway and `tests/run_pipeline.sh` run as.
 There is no query-time application serving distinct users. Enabling `ROW LEVEL SECURITY` today would
 create policies that always evaluate against that one role: ceremony, not protection.
 

@@ -4,9 +4,9 @@ This document is the high-level map for implementation. It is intentionally sour
 Mermaid diagrams stay in Markdown so GitHub and agents can read the same artifact.
 
 The core architectural decision comes from [A0](./QUESTIONS_ASSUMPTIONS.md#a-language-and-core-concepts):
-this is a **CSV ingestion workflow**, not a web API or full application layer. Postgres is the
-source of truth, and domain invariants are enforced by database constraints, foreign keys,
-checks, and triggers.
+this is the **database layer of a live system, exercised through a CSV ingestion workflow**, not
+a web API or full application layer. Postgres is the source of truth, and domain invariants are
+enforced by database constraints, foreign keys, checks, and triggers, under concurrent writes.
 
 ## Runtime View
 
@@ -50,12 +50,17 @@ erDiagram
     bigint id PK
     text name
     text email UK
-    researcher_role role
+    text role FK
+  }
+
+  RESEARCHER_ROLES {
+    text role PK
+    text description
   }
 
   PROJECTS {
     bigint id PK
-    text title
+    text title UK
     text description
     project_status status
   }
@@ -112,42 +117,48 @@ erDiagram
   SAMPLES ||--o{ MEASUREMENTS : may_reference
   MEASUREMENT_TYPES ||--o{ MEASUREMENTS : classifies
   RESEARCHERS ||--o{ MEASUREMENTS : records
+  RESEARCHER_ROLES ||--o{ RESEARCHERS : classifies
 ```
 
 ## Invariant Map
 
 ```mermaid
 flowchart TB
-  WRITABLE[B1: terminal project status freezes descendant writes]
+  WRITABLE[B1: terminal project status is final and freezes descendants]
   IMMUTABLE[E1: measurements are immutable after insert]
   SHAPE[A1: known measurement JSONB shapes are checked]
-  LINEAGE[B2: direct self-lineage blocked; C2 multi-hop deferred]
-  SAMPLE[A2: direct sample self-parenting is blocked]
+  LINEAGE[A2/C2: lineage is append-only, so normal writes cannot form cycles]
   DATE[B3: experiment end date cannot precede start date]
 
-  WRITABLE --> EXPERIMENTS[experiments insert trigger]
-  WRITABLE --> MEASUREMENTS[measurements insert trigger]
+  WRITABLE --> PROJECT_STATUS[projects terminal-status trigger]
+  WRITABLE --> EXPERIMENTS[experiments insert/update/delete trigger, FOR SHARE]
+  WRITABLE --> MEASUREMENTS[measurements insert trigger, FOR SHARE]
   IMMUTABLE --> MEASUREMENTS_MUTATION[measurements update/delete trigger]
   SHAPE --> MEASUREMENTS_CHECK[measurements value CHECK]
-  LINEAGE --> EXPERIMENTS_CHECK[experiments predecessor CHECK]
-  SAMPLE --> SAMPLES_CHECK[samples parent CHECK]
+  LINEAGE --> LINEAGE_TRIGGERS[experiments and samples lineage update triggers]
+  LINEAGE --> SELF_CHECKS[self-reference CHECKs, defence in depth]
   DATE --> EXPERIMENT_DATES[experiments date CHECK]
 ```
 
 ### Database-Enforced Rules
 
-- Projects in terminal states (`completed`, `cancelled`) freeze new experiments and measurements
-  beneath them; `planning` and `active` projects both accept writes.
+- Projects in terminal states (`completed`, `cancelled`) stay terminal. Beneath them, experiments
+  can't be inserted, edited, deleted or moved in or out, and measurements can't be inserted;
+  `planning` and `active` projects accept writes. The freeze triggers read the project row
+  `FOR SHARE`, so a write racing a concurrent completion waits and is then rejected.
 - Measurements cannot be updated or deleted through normal database writes.
 - Known measurement types use a `jsonb_typeof`-based `CHECK` on `measurements.value`.
-- New measurement types can be registered as data first; hardening their JSONB shape is an
-  additive migration when the shape becomes stable enough to enforce.
-- Experiment and sample lineage block direct self-reference. Multi-hop cycle detection is
-  deliberately deferred because CSV ingestion is treated as append-only historical import.
+- New measurement types and researcher roles are registered as data. Hardening a type's JSONB
+  shape is a `CHECK` swap (`NOT VALID`, then `VALIDATE CONSTRAINT`) when the shape is stable.
+- Experiment and sample lineage are append-only: the lineage columns can't be updated, and the FK
+  makes every new edge point at an existing row, so normal writes cannot form cycles. Inserts
+  that supply their own ids (`OVERRIDING SYSTEM VALUE`) are the exception: one multi-row insert
+  can close a loop. The self-reference `CHECK`s remain as defence in depth on that path.
 - Declarative constraints carry the rest: `samples.sample_code UNIQUE` (the lab's unique specimen
-  id), `researchers.email UNIQUE` (stable CSV fixture key), `project_researchers
-  PK(project_id, researcher_id)` (collaboration is M:N, deduplicated), enum domains on
-  `researcher.role` and the two `*_status` columns, and `NOT NULL`/FK integrity across every
+  id), `researchers.email UNIQUE` (stable CSV fixture key), `projects.title UNIQUE` and
+  `experiments UNIQUE(project_id, title)` (the importer's lookup keys), `project_researchers
+  PK(project_id, researcher_id)` (collaboration is M:N, deduplicated), the `researcher_roles` FK,
+  enum domains on the two `*_status` columns, and `NOT NULL`/FK integrity across every
   relationship.
 
 ## Ingestion Test Matrix
@@ -157,20 +168,35 @@ accepted, every invalid fixture must be rejected by a specific constraint, check
 
 | Entity CSV | Valid (accept) | Invalid (reject) | DB invariant |
 | --- | --- | --- | --- |
-| `researchers` | role in `researcher_role` enum | unknown role; NULL name | F1 enum; `NOT NULL` |
-| `projects` | status in `project_status` enum | bad status; NULL title | B1 enum; `NOT NULL` |
+| `researchers` | registered role; a newly registered role | unregistered role; NULL name | F1 `researcher_roles` FK; `NOT NULL` |
+| `projects` | status in `project_status` enum | bad status; NULL title; re-import of the same title | B1 enum; `NOT NULL`; `UNIQUE(title)` |
 | `project_researchers` | existing `project_title` + `researcher_email` | nonexistent researcher; duplicate pair | `NOT NULL` (unresolved key); `PK(project_id, researcher_id)` (M:N) |
 | `samples` | unique `sample_code`; valid `parent_sample_code` | duplicate `sample_code`; nonexistent parent | `UNIQUE`; FK; A2 `CHECK parent <> id` |
-| `experiments` | `planning`/`active` project; `end >= start`; cross-project predecessor | `end < start`; nonexistent project; write into terminal project; self-predecessor | B3 `CHECK`; B2 `CHECK`; `NOT NULL` (unresolved project); B1 freeze trigger |
-| `measurements` | numeric/categorical/text; NULL sample; registered new type | bad JSONB shape; `numeric_value = "12.x"`; nonexistent experiment; write under frozen project | A1 shape `CHECK`; `::numeric` cast gate; `NOT NULL` (unresolved experiment); B1 freeze; E1 immutability |
+| `experiments` | `planning`/`active` project; `end >= start`; cross-project predecessor | `end < start`; nonexistent project; write into terminal project; self-predecessor; re-import of the same title | B3 `CHECK`; B2 `CHECK`; `NOT NULL` (unresolved project); B1 freeze trigger; `UNIQUE(project_id, title)` |
+| `measurements` | numeric/categorical/text; NULL sample; registered new type (stored as an object) | bad JSONB shape; `numeric_value = "12.x"`; nonexistent experiment; write under frozen project | A1 shape `CHECK`; `::numeric` cast gate; `NOT NULL` (unresolved experiment); B1 freeze; E1 immutability |
+
+Rules that CSV rows can't exercise are tested directly against the database:
+
+| Rule | Rejected | Still allowed (positive control) | DB invariant |
+| --- | --- | --- | --- |
+| Lineage is append-only (A2, C2) | rewiring an experiment predecessor or a sample parent | — | lineage `BEFORE UPDATE` triggers |
+| Terminal status is final (B1) | `completed` → `active` | — | projects status trigger |
+| Experiments under a terminal project are frozen (B1) | edit, delete, move out, move in | edit an active-project experiment; delete a planning-project experiment | experiments insert/update/delete trigger |
+| The freeze holds under concurrency (B1) | a measurement or experiment insert racing an uncommitted completion | — | `FOR SHARE` on the project row |
+| Measurements are immutable (E1) | `UPDATE`, `DELETE` | — | measurements mutation trigger |
+| Known shapes are typed (A1) | a numeric value stored as a JSON string | — | `measurements_value_shape` |
+
+The concurrency test runs two sessions. It passes only if the inserting session was seen waiting on
+a lock while the completing session was open, was then rejected by the freeze trigger, and left
+no row behind.
 
 Required lookups that don't resolve become `NULL` and fail on `NOT NULL`. Optional lookups that
 don't resolve become id `0` and fail on the FK. Each negative test names the constraint, column or
 trigger message it expects, so a test that fails for any other reason (a missing fixture, a SQL
 typo, a different constraint) is reported as a failure.
 
-Realized executably in `tests/cases/02_valid_csv.sh`, `tests/cases/03_invalid_csv.sh`, and the
-`samples/*.csv` fixtures.
+Realized executably in `tests/cases/*.sh` (CSV: `02`, `03`, `06`; direct: `03`, `04`, `05`) and
+the `samples/*.csv` fixtures.
 
 ## Deliberate Non-Goals
 
@@ -179,7 +205,8 @@ Realized executably in `tests/cases/02_valid_csv.sh`, `tests/cases/03_invalid_cs
 - No `experiment_samples` join table until the domain requires sample usage without a
   measurement row.
 - No inventory management, depletion tracking, or sample state machine.
-- No recursive lineage trigger until retroactive lineage editing becomes a real workflow.
+- No recursive lineage trigger: append-only lineage makes cycles impossible through normal writes. A recursive check
+  belongs only on a future lineage-correction path.
 - No RLS, roles, or grants: a single ingestion principal, so row-level policies would only evaluate
   against one superuser. Deferred until a query-time consumer with per-row access exists. The
   security model is database-resident integrity plus E1/B1 immutability; see

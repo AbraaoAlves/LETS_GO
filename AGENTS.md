@@ -26,7 +26,7 @@ All questions have a reference: A0, A1, B2, C2 … This is important for navigat
 
 ## About Decisions & Trade-offs 
 
-All new trade-off & decision item should be documented with the same structure than [JSONB value](./README.md#0-runtime-context-csv-ingestion-workflow)
+All new trade-off & decision item should be documented with the same structure than [JSONB value](./README.md#0-runtime-context-the-database-layer-of-a-live-system-exercised-through-csv)
 
 ## Invariant: Never contradict A0
 

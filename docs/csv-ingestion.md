@@ -2,7 +2,7 @@
 
 This note documents the transform seam that connects two decisions:
 
-- **[A0](../QUESTIONS_ASSUMPTIONS.md#a-language-and-core-concepts) / [Decision 0](../README.md#0-runtime-context-csv-ingestion-workflow)** — the runtime is a CSV ingestion workflow, so invariants live in the database, not an app layer.
+- **[A0](../QUESTIONS_ASSUMPTIONS.md#a-language-and-core-concepts) / [Decision 0](../README.md#0-runtime-context-the-database-layer-of-a-live-system-exercised-through-csv)** — the database layer of a live system, exercised here through CSV ingestion, so invariants live in the database, not an app layer.
 - **[A1](../QUESTIONS_ASSUMPTIONS.md#a-language-and-core-concepts) / [Decision 1](../README.md#1-measurements-the-jsonb-approach)** — a measurement's value is a polymorphic `JSONB` payload, validated by a type-aware `CHECK`.
 
 The gap between them: a CSV export is **flat text columns**, not JSON. Something has to build the JSONB payload and prove it is well-typed before it lands in `measurements`. With no application layer (A0), that "something" is SQL.
@@ -84,9 +84,9 @@ This split is the payoff of the whole approach:
 | Action | Cost | When |
 | --- | --- | --- |
 | **Register a new type** | one `INSERT` into `measurement_types` — data, no migration | every time the lab adopts a technique |
-| **Enforce its shape** | one additive `WHEN` branch on the `CHECK` — a cheap migration, no table rewrite | only when a type is common enough to be worth hardening |
+| **Enforce its shape** | a new `WHEN` branch, which means replacing the `CHECK`: drop it, add it back `NOT VALID`, then `VALIDATE CONSTRAINT` (scans rows without blocking writes); no table rewrite | only when a type is common enough to be worth hardening |
 
-So "new types need no migration" holds. You pay a (small, additive) migration only when you *choose* to harden a type — never just to start recording it.
+So "new types need no migration" holds. You pay a migration only when you *choose* to harden a type — never just to start recording it. The importer stores a not-yet-hardened type as an object (`{"note": …}`), so existing rows can pass the new branch's key checks.
 
 ## Fixture key contract
 
