@@ -307,3 +307,31 @@ BEGIN
 END $$;
 SQL
 }
+
+# Runs one statement inside BEGIN … ROLLBACK, so a statement that wrongly
+# succeeds (a red run) leaves no trace for later tests.
+run_sql_rolled_back() {
+  run_sql -q -c 'BEGIN' -c "$1" -c 'ROLLBACK'
+}
+
+# Positive control: deleting an experiment of a writable project must really
+# delete the row. A BEFORE DELETE trigger that returns NEW returns NULL, which
+# silently skips the delete and still exits 0.
+delete_writable_experiment() {
+  run_sql -q <<'SQL'
+BEGIN;
+INSERT INTO experiments (project_id, title, hypothesis, status, start_date, lead_researcher_id)
+SELECT p.id, 'Gamma Throwaway', 'Deleted by the positive control', 'planning', '2024-03-10',
+       (SELECT id FROM researchers WHERE email = 'carla@example.org')
+  FROM projects p
+ WHERE p.title = 'Project Gamma';
+DELETE FROM experiments WHERE title = 'Gamma Throwaway';
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM experiments WHERE title = 'Gamma Throwaway') THEN
+    RAISE EXCEPTION 'DELETE on a writable project was silently skipped';
+  END IF;
+END $$;
+ROLLBACK;
+SQL
+}
